@@ -16,6 +16,7 @@ main() {
     local app old new lock
     app="$(cd "$(dirname "$0")/../.." && pwd)"
     cd "$app"
+    [ -f "$SVDIR/acweb/down" ] && exit 0      # paused (not set up yet, or sv-disable): leave it alone
 
     lock="$app/.deploy.lock"
     mkdir "$lock" 2>/dev/null || exit 0          # another run in progress
