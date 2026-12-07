@@ -97,7 +97,7 @@ The protocol package can also be tested on a Mac with `cd ios/HomeEasyKit && swi
 ## Remote web access (Nexus 5)
 `web/` is a small web app that controls the AC from anywhere in a browser. It has the same features as the desktop app.
 It runs on an always-on Android phone (Termux) on the home Wi-Fi. A free Cloudflare Quick Tunnel reaches it from outside,
-behind an e-mail one-time PIN and an app password. No router port is opened.
+behind an app password. No router port is opened.
 Design, security model and install steps: [`web/PLAN.md`](web/PLAN.md).
 
 ## Development

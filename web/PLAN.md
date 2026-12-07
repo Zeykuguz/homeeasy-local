@@ -1,7 +1,8 @@
 # HomeEasy Web: remote AC control from the Nexus 5
 
-Status (2026-12-07): **code written and tested on the PC** (Phases 1–3 done; it has read state from the real AC).
-Next: Phase 0 checks on the phone, then the install (Phases 4–7).
+Status (2026-12-07): **installed on the Nexus 5.** Phases 0–5 done.
+Change on 2026-12-07: the e-mail PIN tunnel (`--allowed-mail`) was dropped, see section 4. The tunnel is now public and the app password is the lock.
+Next: Phase 6 (router) and Phase 7 (verify, reboot test).
 
 ## 1. Goal
 
@@ -18,11 +19,10 @@ Next: Phase 0 checks on the phone, then the install (Phases 4–7).
 | Language | **Python 3 standard library only** | Python is already on the phone. No `pip`, so the bot's `.venv` is never touched. Low RAM. |
 | Protocol | Reuse `tools/heproto.py` | Already tested against the real AC. No fourth copy of the protocol. |
 | Frontend | `index.html` + `app.js` + `style.css`, plain HTML/CSS/JS, no build step | Served by the same Python process. Separate files keep the strict CSP (no inline script). |
-| Internet exposure | **Cloudflare Protected Quick Tunnel** (`cloudflared --allowed-mail`) | Free. No Cloudflare account and no domain. Outbound only: no router port. Cloudflare asks for an e-mail one-time PIN before any request reaches the phone. |
-| Second lock | App password login in the web server | If the tunnel ever runs without `--allowed-mail`, the page is still closed. |
+| Internet exposure | **Cloudflare Quick Tunnel** (public, `cloudflared tunnel --url`) | Free. No Cloudflare account and no domain. Outbound only: no router port. |
+| Lock | App password login in the web server | The only lock (section 4). `tunnel.sh` refuses to start without a password hash. |
 | URL after restart | Sent by **LocalServerBot** (`D:\IdeaProjects\LocalServerBot`, private repo `Zeykuguz/localserver-bot`), also on demand with `/url` | The free tunnel URL changes on every restart. |
 | Port | `8088`, localhost only | |
-| Allowed e-mail | Your Gmail. Stored only in `~/homeeasy-web/.env` on the phone, never in this public repo | |
 | App session | 30 days | |
 | Tailscale | Not used | |
 | Deploy | CI/CD like AlcoCount: push → GitHub Actions tests → `web-production` branch → phone cron deploys | |
@@ -33,7 +33,7 @@ Next: Phase 0 checks on the phone, then the install (Phases 4–7).
  Your phone / laptop (anywhere)
         │  HTTPS
         ▼
- Cloudflare edge  ── e-mail one-time PIN (only your address is allowed)
+ Cloudflare edge  (public HTTPS, no login of its own)
         │  outbound tunnel, opened by the phone (no inbound port)
         ▼
  Nexus 5, Termux
@@ -54,17 +54,20 @@ Next: Phase 0 checks on the phone, then the install (Phases 4–7).
 What an attacker must get past, in order:
 
 1. **The URL.** A random `*.trycloudflare.com` name, new on every restart. Not a security control by itself.
-2. **Cloudflare e-mail PIN.** Cloudflare sends a one-time PIN to your inbox. Without it nothing reaches the phone. The session lasts up to 4 hours. `tunnel.sh` refuses to start if `ACWEB_ALLOWED_MAIL` is empty.
-3. **App password.**
+2. **App password.** The only real lock, so use a long, unique password.
    - Stored as a PBKDF2-SHA256 hash (random salt, 600 000 iterations) in `~/homeeasy-web/.env`. At least 12 characters.
    - Login gives a random 32-byte session token in a cookie: `HttpOnly; Secure; SameSite=Strict; Path=/`, valid 30 days. Logout deletes it on the server. Sessions live in memory: a restart logs you out.
    - Brute force: after 5 wrong passwords, **all** logins are blocked for 15 minutes. Counted globally, not per IP, so changing IP doesn't help.
    - CSRF: `SameSite=Strict`, and every `POST` must be `Content-Type: application/json`. A cross-site page can't send that without a CORS preflight, which this server never allows.
-4. **Input validation.** Only allow-listed fields and ranges (setpoint 16–30, fixed fan/mode/swing lists, timer 1–1440 min, AC IP must be a private LAN address). Invalid input is rejected before anything is sent to the AC. Raw frames are never accepted.
+3. **Input validation.** Only allow-listed fields and ranges (setpoint 16–30, fixed fan/mode/swing lists, timer 1–1440 min, AC IP must be a private LAN address). Invalid input is rejected before anything is sent to the AC. Raw frames are never accepted.
 
 Headers on every response: `Content-Security-Policy: default-src 'self'; frame-ancestors 'none'`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`.
 
-We **do not**: forward router ports, put SSH (8022) through the tunnel, or run the tunnel without `--allowed-mail`.
+Failed logins are logged with the visitor's IP (`CF-Connecting-IP`): `grep 'failed login' $PREFIX/var/log/sv/acweb/current`.
+
+We **do not**: forward router ports, put SSH (8022) through the tunnel, or start the tunnel without a password hash.
+
+**Why there is no e-mail PIN (tested 2026-12-07):** with `--allowed-mail` the PIN worked, but the browser never kept the tunnel's session cookie (Chrome, also incognito: the cookie list stayed empty). Page loads still passed, because each one silently re-authorized through `login.trycloudflare.com`. Every later request (login POST, AC commands, even background GETs) got `401 Unauthorized` from Cloudflare and never reached the server. For two layers again, use option B in section 9 (own domain + standard Cloudflare Access).
 
 Accepted weak points: Quick Tunnels have no uptime guarantee (Cloudflare: for testing and development); the URL changes after each restart; the phone runs Android 7 with a 2021 patch level, which is why nothing on it accepts inbound internet connections.
 
@@ -127,6 +130,8 @@ Everything except the first two rows and `/login` needs the session cookie (`401
 
 ### Phase 0: Checks on the phone (about 15 min, before installing)
 
+Done and passed on 2026-12-07 (cloudflared 2026.12.0). Steps 5–6 tested the e-mail PIN mode, which was dropped later (section 4).
+
 1. `ssh nexus5`
 2. `python --version` (3.10 or newer).
 3. The phone reaches the AC: `python -c "import socket; socket.create_connection(('192.168.0.5',12416),3); print('ok')"`
@@ -155,7 +160,7 @@ The web install uses it for the URL. See `D:\IdeaProjects\LocalServerBot\README.
    git clone -b web-production https://github.com/Zeykuguz/homeeasy-local.git ~/homeeasy   # public: no key
    cd ~/homeeasy && bash web/termux/install.sh
    python web/server.py hash          # copy the printed line
-   nano ~/homeeasy-web/.env           # ACWEB_PASSWORD_HASH=..., ACWEB_ALLOWED_MAIL=<your Gmail>
+   nano ~/homeeasy-web/.env           # ACWEB_PASSWORD_HASH=...
    sv-enable acweb; sv-enable actunnel
    ```
 3. Within about 30 s Telegram shows "AC web is up: https://….trycloudflare.com". `/url` to the bot repeats it.
@@ -181,9 +186,9 @@ ssh nexus5 "~/homeeasy/web/termux/deploy.sh --force"
 
 ### Phase 7: Verify
 
-1. From **mobile data**: URL → e-mail PIN → password → test every control, and check the AC reacts.
-2. Security: a different e-mail is refused; 6 wrong passwords give "Too many wrong passwords";
-   `curl https://<url>/api/state` gets the Cloudflare login page, not JSON;
+1. From **mobile data**: URL → password → test every control, and check the AC reacts.
+2. Security: 6 wrong passwords give "Too many wrong passwords" (and a `failed login` line in the acweb log);
+   `curl https://<url>/api/state` gets `401` JSON, not the AC state;
    from the PC `curl http://192.168.0.57:8088` fails (localhost only).
 3. The AlcoCount bot still answers `/start`; `sv status alcobot` is `run`.
 4. Reboot the phone: `sshd`, `alcobot`, `localbot`, `acweb`, `actunnel` come back, and the new URL arrives on Telegram.
@@ -198,15 +203,17 @@ then delete the `# acweb` line with `crontab -e`.
 
 | Option | Cost | Pros | Cons |
 |---|---|---|---|
-| **A. Protected Quick Tunnel** (chosen) | 0 | No account, no domain, e-mail PIN in front | URL changes after each restart; no uptime guarantee; PIN again every 4 h |
-| **B. Named Cloudflare Tunnel + Cloudflare Access** | about 10 €/year for a domain; Tunnel and Access are free | Fixed URL, longer sessions, Google login possible | Needs a domain on Cloudflare DNS. Same server; only `tunnel.sh` changes |
+| **A. Public Quick Tunnel + app password** (chosen) | 0 | No account, no domain | One lock only; URL changes after each restart; no uptime guarantee |
+| A2. Protected Quick Tunnel (`--allowed-mail`) | 0 | E-mail PIN in front | **Tried, does not work**: no session is kept, so logins and commands get 401 (section 4) |
+| **B. Named Cloudflare Tunnel + Cloudflare Access** (best upgrade) | about 10 €/year for a domain; Tunnel and Access are free | Two locks again (Access PIN + app password), fixed URL, configurable sessions | Needs a domain on Cloudflare DNS. Same server; only `tunnel.sh` changes |
 | C. Tailscale / Funnel | 0 | Nothing public (C) or fixed `*.ts.net` URL (Funnel) | Only an unofficial userspace build runs in Termux on Android 7. Declined for now |
 
 ## 10. Risks
 
 | Risk | Effect | Mitigation |
 |---|---|---|
-| `cloudflared` in Termux is too old for `--allowed-mail`, or fails on Android 7 | No tunnel | Phase 0 checks it first. Fallback: option B |
+| Someone finds the URL and guesses passwords | Access to the AC | Random URL that changes on restart, long password, 5-try global lockout, failed-login log. Upgrade: option B |
+| Someone locks you out on purpose (5 wrong tries every 15 min) | You can't log in for a while | Needs the URL first. Restart `actunnel` for a new URL |
 | Quick Tunnel drops (no uptime guarantee) | No remote access until restart | runit restarts it; the new URL comes on Telegram |
 | Android kills Termux | Everything stops, the bots too | Wake lock + battery optimization off (open item in the Nexus notes) |
 | Web and desktop app change the AC at the same moment | One change can overwrite the other | Each change is read → change → send; the window is about 100 ms. Accepted |

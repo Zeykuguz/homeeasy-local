@@ -48,7 +48,7 @@ UIs:
 - iOS: SwiftUI app in `ios/App` (iOS 15+) using the `HomeEasyKit` Swift package. Sideloaded, not on the App Store.
 
 Web (`web/`, see `web/PLAN.md`):
-- `web/server.py`: stdlib-only Python server that runs on the Nexus 5 under Termux. It imports `tools/heproto.py`, so changes there affect the web app. It listens on 127.0.0.1:8088 behind a Cloudflare Protected Quick Tunnel, polls the AC every 5 s and applies the leftover-timer rule on the server.
+- `web/server.py`: stdlib-only Python server that runs on the Nexus 5 under Termux. It imports `tools/heproto.py`, so changes there affect the web app. It listens on 127.0.0.1:8088 behind a public Cloudflare Quick Tunnel (the app password is the only lock; `--allowed-mail` was dropped because its sessions don't persist, see `web/PLAN.md` §4), polls the AC every 5 s and applies the leftover-timer rule on the server.
 - The UI is `web/static/` (no inline script, because the CSP is strict).
 - Tests: `python -m unittest discover -s web/tests -v` (they use real frames, a fake AC, and the HTTP server on a random port).
 - CD: `.github/workflows/web.yml` → `web-production` branch → the phone's cron runs `web/termux/deploy.sh`. It restarts `acweb` only; restarting `actunnel` changes the public URL.

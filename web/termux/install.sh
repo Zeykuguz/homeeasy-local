@@ -12,7 +12,6 @@ cd "$APP"
 echo "==> Packages"
 pkg install -y python git termux-services cronie cloudflared
 cloudflared --version
-echo "    --allowed-mail needs cloudflared 2026.9.3 or newer (see web/PLAN.md, Phase 0)."
 
 echo "==> Config in $DATA (outside the repo)"
 mkdir -p "$DATA"
@@ -21,8 +20,6 @@ if [ ! -f "$DATA/.env" ]; then
 # Password hash: python ~/homeeasy/web/server.py hash
 ACWEB_PASSWORD_HASH=
 ACWEB_AC_HOST=192.168.0.5
-# E-mail address(es) Cloudflare lets through (one-time PIN), comma-separated
-ACWEB_ALLOWED_MAIL=
 EOF
     echo "    Created $DATA/.env -> fill it in: nano $DATA/.env"
 fi
@@ -55,7 +52,7 @@ CRON_TAG="# acweb"
 } | crontab -
 
 # Boot: ~/.termux/boot/10-alcobot already starts every enabled runit service.
-if grep -qE '^ACWEB_PASSWORD_HASH=.+' "$DATA/.env" && grep -qE '^ACWEB_ALLOWED_MAIL=.+' "$DATA/.env"; then
+if grep -qE '^ACWEB_PASSWORD_HASH=.+' "$DATA/.env"; then
     sv-enable acweb
     sv-enable actunnel
     sleep 5

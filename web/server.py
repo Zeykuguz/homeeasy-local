@@ -335,6 +335,9 @@ def make_handler(ac: Ac, auth: Auth, discover=hp.discover):
                 return
             if path == "/login":
                 token = auth.login(str(body.get("password", "")))
+                if not token:  # the page is public: keep a trail of failed logins (IP from Cloudflare)
+                    print(f"acweb: failed login from {self.headers.get('CF-Connecting-IP', '?')}"
+                          f"{' (locked out)' if token is False else ''}", flush=True)
                 if token is False:
                     return self._json(429, {"error": "Too many wrong passwords. Try again in 15 minutes."})
                 if token is None:
