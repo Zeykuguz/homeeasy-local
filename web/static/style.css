@@ -4,6 +4,7 @@
   :root { --bg: #111; --card: #1d1f23; --fg: #eee; --muted: #9a9a9a; --on: #1f6f2a; --light: #6b5d10; --err: #ff6b6b; }
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; } /* rules like `form#login { display: grid }` would otherwise override hidden */
 body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.4 system-ui, sans-serif; }
 main { max-width: 440px; margin: 0 auto; padding: 12px; }
 h1 { font-size: 1.2rem; margin: 4px 0 12px; }
