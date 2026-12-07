@@ -31,6 +31,8 @@ chmod 600 "$DATA/.env"
 
 service() {   # service <name> <command>
     mkdir -p "$SV/$1/log"
+    # runit starts a new service folder at once; keep it paused until .env is filled in (sv-enable unpauses it).
+    grep -qE '^ACWEB_PASSWORD_HASH=.+' "$DATA/.env" || touch "$SV/$1/down"
     cat > "$SV/$1/run" <<EOF
 #!$PREFIX/bin/sh
 cd "$APP" || exit 1
