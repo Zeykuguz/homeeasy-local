@@ -100,6 +100,49 @@ It runs on an always-on Android phone (Termux) on the home Wi-Fi. A free Cloudfl
 behind an app password. No router port is opened.
 Design, security model and install steps: [`web/PLAN.md`](web/PLAN.md).
 
+### Change the web password
+The page is public, so the password is its only lock. Use a long, unique password (at least 12 characters).
+The phone stores only a hash of it, in `~/homeeasy-web/.env` (line `ACWEB_PASSWORD_HASH=...`), never the password itself.
+
+1. Connect to the phone from the PC:
+   ```powershell
+   ssh nexus5
+   ```
+2. Make the hash of the new password. Type it twice; nothing is shown while you type:
+   ```bash
+   cd ~/homeeasy
+   python web/server.py hash
+   ```
+   It prints one line, `ACWEB_PASSWORD_HASH=pbkdf2_sha256$600000$...$...`. Copy the whole line.
+3. Put it into the config file:
+   ```bash
+   nano ~/homeeasy-web/.env
+   ```
+   Delete the old `ACWEB_PASSWORD_HASH=...` line and paste the new one. Keep the other lines.
+   Save and exit: **Ctrl+O**, **Enter**, **Ctrl+X**.
+4. Restart the web server, so it reads the new hash:
+   ```bash
+   sv restart acweb
+   sleep 3
+   sv status acweb
+   ```
+   It must show `run: acweb: (pid ...) 3s`. Wait 10 s and run `sv status acweb` again: the seconds must keep growing.
+5. Log in on the page with the new password. Everyone is logged out by the restart; the old password no longer works.
+   The page URL does not change, because only `acweb` restarted, not the tunnel (`actunnel`).
+
+If the page stays down, look at the log: `tail -n 20 $PREFIX/var/log/sv/acweb/current`.
+A line `set ACWEB_PASSWORD_HASH` means the hash line is missing or broken. Repeat steps 2–4.
+
+Other everyday commands (run inside `ssh nexus5`):
+
+| What | Command |
+|---|---|
+| Current page URL (also `/url` in the Telegram bot) | `cat ~/.tunnel-url` |
+| Status of the web server and the tunnel | `sv status acweb actunnel` |
+| Failed logins, with the visitor's IP | `grep "failed login" $PREFIX/var/log/sv/acweb/current` |
+| New page URL (for example, if the old one leaked) | `sv restart actunnel`. The new URL arrives on Telegram within about 30 s. |
+| Last automatic deploys | `tail -n 10 ~/acweb-deploy.log` |
+
 ## Development
 ```powershell
 dotnet run --project src\HomeEasy.Desktop   # run from source
