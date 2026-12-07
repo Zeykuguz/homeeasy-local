@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>AC Control</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<main>
+  <h1>AC Control</h1>
+
+  <form id="login" hidden>
+    <label for="password">Password</label>
+    <input id="password" type="password" autocomplete="current-password" required autofocus>
+    <button type="submit">Log in</button>
+  </form>
+
+  <div id="app" hidden>
+    <section class="card top">
+      <div>
+        <div class="muted">Indoor</div>
+        <div id="indoor" class="big">--.- °C</div>
+      </div>
+      <div class="row">
+        <button id="light" class="toggle" type="button">Light</button>
+        <button id="power" class="toggle power" type="button">OFF</button>
+      </div>
+    </section>
+
+    <fieldset id="controls" class="card" disabled>
+      <div class="setpoint">
+        <button id="down" type="button" aria-label="Lower temperature">−</button>
+        <div><div class="muted">Target</div><div id="setpoint" class="big">-- °C</div></div>
+        <button id="up" type="button" aria-label="Raise temperature">+</button>
+      </div>
+
+      <label>Mode <select id="mode" data-field="mode"></select></label>
+      <label>Fan <select id="fan" data-field="fan"></select></label>
+      <label>Vertical swing <select id="vswing" data-field="vswing" data-int></select></label>
+      <label>Horizontal swing <select id="hswing" data-field="hswing" data-int></select></label>
+
+      <div class="flags">
+        <label><input type="checkbox" data-flag="eco"> Eco</label>
+        <label><input type="checkbox" data-flag="sleep"> Sleep</label>
+        <label><input type="checkbox" data-flag="health"> Health</label>
+        <label><input type="checkbox" data-flag="aux"> Aux heat / Dry</label>
+      </div>
+
+      <div class="timer">
+        <div class="muted">Off timer</div>
+        <div class="row">
+          <input id="timer" list="presets" value="1 h" aria-label="Off timer: preset, minutes, or hours like 1.5 h">
+          <datalist id="presets"></datalist>
+          <button id="timer-start" type="button">Start</button>
+          <button id="timer-cancel" type="button">Cancel</button>
+        </div>
+        <div id="timer-text" class="muted">Off timer: not set</div>
+      </div>
+    </fieldset>
+
+    <details class="card">
+      <summary>Connection</summary>
+      <div class="row">
+        <input id="host" inputmode="decimal" aria-label="AC IP address">
+        <button id="connect" type="button">Connect</button>
+        <button id="discover" type="button">Discover</button>
+      </div>
+      <button id="logout" type="button" class="link">Log out</button>
+    </details>
+  </div>
+
+  <p id="status" class="muted" role="status" aria-live="polite">Loading…</p>
+</main>
+</body>
+</html>

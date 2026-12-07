@@ -1,0 +1,36 @@
+:root { color-scheme: light dark; --bg: #f3f4f6; --card: #fff; --fg: #111; --muted: #666; --accent: #0078d7;
+  --on: #b9f0b9; --light: #fff3b0; --err: #b22222; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #111; --card: #1d1f23; --fg: #eee; --muted: #9a9a9a; --on: #1f6f2a; --light: #6b5d10; --err: #ff6b6b; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.4 system-ui, sans-serif; }
+main { max-width: 440px; margin: 0 auto; padding: 12px; }
+h1 { font-size: 1.2rem; margin: 4px 0 12px; }
+.card { background: var(--card); border: 0; border-radius: 10px; padding: 14px; margin: 0 0 12px; }
+fieldset.card { display: grid; gap: 10px; }
+fieldset:disabled { opacity: .55; }
+.top { display: flex; justify-content: space-between; align-items: center; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.big { font-size: 2rem; font-weight: 600; }
+.muted { color: var(--muted); font-size: .9rem; }
+button, select, input { font: inherit; min-height: 44px; border-radius: 8px; border: 1px solid #8884; padding: 0 12px;
+  background: var(--card); color: var(--fg); }
+button { cursor: pointer; }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
+.toggle { min-width: 92px; min-height: 56px; font-weight: 600; }
+.power { font-size: 1.15rem; }
+.toggle[aria-pressed="true"].power { background: var(--on); }
+.toggle[aria-pressed="true"]#light { background: var(--light); }
+.setpoint { display: flex; justify-content: space-between; align-items: center; text-align: center; }
+.setpoint button { width: 56px; font-size: 1.6rem; }
+label { display: grid; grid-template-columns: 9.5rem 1fr; align-items: center; gap: 8px; }
+.flags { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.flags label { display: flex; min-height: 44px; }
+.flags input { min-height: auto; width: 22px; height: 22px; }
+#timer { width: 7rem; }
+#host { flex: 1; min-width: 9rem; }
+form#login { display: grid; gap: 10px; }
+form#login label { display: block; }
+.link { border: 0; background: none; color: var(--accent); padding: 0; margin-top: 10px; }
+.error { color: var(--err); }

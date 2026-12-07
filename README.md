@@ -94,6 +94,12 @@ Push changes under `ios/`, or run the workflow by hand: `gh workflow run ios.yml
 Then download the artifact with `gh run download <run-id>`.
 The protocol package can also be tested on a Mac with `cd ios/HomeEasyKit && swift test`.
 
+## Remote web access (Nexus 5)
+`web/` is a small web app that controls the AC from anywhere in a browser. It has the same features as the desktop app.
+It runs on an always-on Android phone (Termux) on the home Wi-Fi. A free Cloudflare Quick Tunnel reaches it from outside,
+behind an e-mail one-time PIN and an app password. No router port is opened.
+Design, security model and install steps: [`web/PLAN.md`](web/PLAN.md).
+
 ## Development
 ```powershell
 dotnet run --project src\HomeEasy.Desktop   # run from source

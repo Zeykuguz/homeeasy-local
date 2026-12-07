@@ -114,6 +114,23 @@ class State:
         self._s(9, 0, 8, minutes & 0xFF)
 
     @property
+    def has_timer(self) -> bool:
+        """An off/on timer is armed. `timer` (6.2) is ignored: the AC reports it but ignores writes."""
+        return self.off_timer or self.on_timer or self.off_minutes > 0
+
+    def set_off_timer(self, minutes: int | None) -> None:
+        """Starts the AC's built-in off timer, or cancels it when minutes is None (same as AcState.SetOffTimer)."""
+        if minutes is not None and not 0 <= minutes <= 1440:
+            raise ValueError("off timer must be 0..1440 minutes")
+        self.off_minutes = minutes or 0
+        self.off_timer = bool(minutes)
+        self.timer = bool(minutes)
+
+    def clear_timers(self) -> None:
+        self.set_off_timer(None)
+        self.on_timer = False
+
+    @property
     def setpoint(self) -> int:
         v = self._b(4, 3, 5)
         if v >= 16:
@@ -142,6 +159,18 @@ class State:
                 f"indoor={self.indoor:.1f}°C fan={fan} hswing={self.hswing} vswing={self.vswing} "
                 f"eco={self.eco} sleep={self.sleep} display={self.display} health={self.health} aux={self.aux} "
                 f"timer={self.timer} off_timer={self.off_timer} off_min={self.off_minutes} on_timer={self.on_timer}")
+
+
+def should_clear_timer(previous: State | None, current: State, app_timer_active: bool) -> bool:
+    """Same rule as AcState.ShouldClearTimer: after the off timer fires the AC stays off with the timer still
+    enabled (0 min), and powering on with that state re-arms it. A timer started by this app is kept."""
+    if not current.has_timer:
+        return False
+    if not current.power:
+        return True
+    if app_timer_active:
+        return False
+    return previous is None or not previous.power
 
 
 def discover(timeout: float = 4.0, target: str = "255.255.255.255") -> list[dict]:
