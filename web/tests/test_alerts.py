@@ -41,12 +41,12 @@ class AlertTests(unittest.TestCase):
                              lambda text, png, buttons: self.sent.append((text, png, buttons)),
                              clock=lambda: self.now[0])
 
-    def run_minutes(self, minutes, indoor=lambda m: 22.0, mode="heat", timer=False, step=60, a=None):
+    def run_minutes(self, minutes, indoor=lambda m: 22.0, mode="heat", timer=False, step=60, a=None, setpoint=23):
         start = self.now[0]
         for m in range(0, minutes * 60 // step + 1):
             self.now[0] = start + m * step
-            self.h.record(True, mode, 23, indoor(m * step / 60))   # the server records every poll too
-            (a or self.a).check(True, mode, 23, indoor(m * step / 60), timer)
+            self.h.record(True, mode, setpoint, indoor(m * step / 60))   # the server records every poll too
+            (a or self.a).check(True, mode, setpoint, indoor(m * step / 60), timer)
 
     def test_window_open_once_per_session(self):
         self.run_minutes(30, indoor=lambda m: 22.0 if m < 20 else 22.0 - (m - 20) * 0.2)
@@ -63,6 +63,15 @@ class AlertTests(unittest.TestCase):
         self.a.check(False, "heat", 23, 20.8, False)
         self.now[0] = local(2026, 12, 8, 23, 30)
         self.run_minutes(30, indoor=lambda m: 22.0 - m * 0.2)    # fast, but at night
+        self.assertEqual(self.sent, [])
+
+    def test_no_window_alert_above_the_setpoint(self):
+        # Reported case: heating, set 22, room 25.0 -> 23.5 in 10 min: the inverter idles, nothing is wrong.
+        self.run_minutes(10, indoor=lambda m: 25.0 - m * 0.15, setpoint=22)
+        self.assertEqual(self.sent, [])
+
+    def test_no_long_alert_with_off_timer(self):
+        self.run_minutes(250, timer=True)
         self.assertEqual(self.sent, [])
 
     def test_cooling_rise(self):

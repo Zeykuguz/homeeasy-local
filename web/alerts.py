@@ -1,7 +1,8 @@
 """Money-saving alerts for the AC, sent through LocalServerBot. Few messages by design:
 
-- window:  heating and the room falls >= 1.5 °C within 10 min (or rises that much when cooling): window open?
-- long:    the AC has been on for 4 h
+- window:  heating and the room falls >= 1.5 °C within 10 min and is now >= 1 °C below the setpoint
+           (cooling: rises and is above it). Above the setpoint an inverter AC idles, so falling is normal.
+- long:    the AC has been on for 4 h and no off timer is set
 - night:   the AC is still on at 01:00-06:00 with no off timer
 - weekly:  Monday from 09:00, a summary of last week compared with the week before (with the week chart)
 
@@ -21,6 +22,7 @@ import history
 import report
 
 WINDOW_DROP, WINDOW_SECONDS = 1.5, 600
+WINDOW_PAST_SETPOINT = 1.0   # °C on the wrong side of the setpoint
 LONG_SECONDS = 4 * 3600
 NIGHT_HOURS = range(1, 6)
 QUIET_HOURS = (23, 8)                 # [23:00, 08:00)
@@ -94,7 +96,7 @@ class Alerts:
 
         if power and not self.muted:
             self._check_window(now, local, mode, setpoint, indoor)
-            self._check_long(now, mode, setpoint, indoor)
+            self._check_long(now, mode, setpoint, indoor, off_timer)
             self._check_night(local, off_timer)
         self._check_weekly(now, local)
 
@@ -103,6 +105,9 @@ class Alerts:
         while self._recent and now - self._recent[0][0] > WINDOW_SECONDS:
             self._recent.popleft()
         if "window" not in self.enabled or _quiet(local) or mode not in ("heat", "cool"):
+            return
+        # The AC only works against the room on the far side of the setpoint; elsewhere it idles (inverter).
+        if (indoor - setpoint if mode == "heat" else setpoint - indoor) > -WINDOW_PAST_SETPOINT:
             return
         temps = [t for _, t in self._recent]
         change = (max(temps) - indoor) if mode == "heat" else (indoor - min(temps))
@@ -114,8 +119,8 @@ class Alerts:
                        f"{WINDOW_SECONDS // 60} min while {'heating' if mode == 'heat' else 'cooling'} "
                        f"(set {setpoint} °C).", [OFF, IGNORE])
 
-    def _check_long(self, now: float, mode: str, setpoint: int, indoor: float) -> None:
-        if "long" not in self.enabled or self._session_start is None:
+    def _check_long(self, now: float, mode: str, setpoint: int, indoor: float, off_timer: bool) -> None:
+        if "long" not in self.enabled or self._session_start is None or off_timer:  # a timer: end already planned
             return
         if now - self._session_start >= LONG_SECONDS:
             self._once(f"long:{self._session_start}",

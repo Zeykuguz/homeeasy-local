@@ -123,8 +123,8 @@ The web server checks every poll and sends at most one message of each kind per 
 
 | Alert | When | Buttons |
 |---|---|---|
-| Window open? | Heating and the room falls 1.5 °C or more within 10 min (cooling: rises) | Turn off · Ignore |
-| Still on | The AC has been on for 4 h | Turn off · −1 °C (heat) / +1 °C (cool) · Ignore |
+| Window open? | Heating, the room falls 1.5 °C or more within 10 min and is at least 1 °C below the set temperature (cooling: rises, 1 °C above). Above the setpoint an inverter AC idles, so a falling room is normal | Turn off · Ignore |
+| Still on | The AC has been on for 4 h and no off timer is set | Turn off · −1 °C (heat) / +1 °C (cool) · Ignore |
 | Night | Still on between 01:00 and 06:00 with no off timer | Turn off · Off in 2 h · Ignore |
 | Weekly summary | Monday from 09:00: hours on vs the week before, average set temperature, longest session, chart | – |
 
