@@ -111,6 +111,13 @@ Design, security model and install steps: [`web/PLAN.md`](web/PLAN.md).
   It is kept for 400 days, which comes to roughly 20 MB a year.
 - The AC does not report electricity use, so there is no kWh figure. A metering plug could add it later.
 
+### Telegram control panel
+Send `/ac` to LocalServerBot, or pick it from the bot's `/` menu. You get the Control tab of the web page as one message:
+state and room temperature, plus buttons for power, light, −/+ temperature, mode, fan, vertical and horizontal swing, Eco/Sleep/Health/Aux,
+the off timer (15 min to 8 h, or cancel) and Statistics (last session, 24 h, 7 days).
+A tap changes the AC and updates the same message. 🔄 refreshes it. Changes pass the same checks as the web page.
+`/ac session`, `/ac day` and `/ac week` still send the chart directly. Connection settings (AC IP) are on the web page only.
+
 ### Money-saving alerts (Telegram)
 The web server checks every poll and sends at most one message of each kind per AC session. Expect 1–3 a week.
 

@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import alerts  # noqa: E402
 import history  # noqa: E402
 import server  # noqa: E402
+import tgmenu  # noqa: E402
 from test_web import HEAT21, FakeAc  # noqa: E402
 
 
@@ -163,6 +164,53 @@ class LocalActionTests(unittest.TestCase):
         self.assertEqual(self.post("unmute", k)[1]["text"], "Alerts are on again.")
         self.assertEqual(self.post("off", k), (200, {"text": "AC turned off."}))
         self.assertFalse(self.ac.state.power)
+
+    def test_set_state_settimer(self):
+        k = {"X-Local-Key": self.key}
+        self.assertEqual(self.post("state", k)[1]["host"], "192.168.0.5")
+        status, body = self.post_raw({"action": "set", "fields": {"power": True, "mode": "cool", "fan": "3"}}, k)
+        self.assertEqual((status, body["state"]["mode"], body["state"]["fan"]), (200, "cool", "3"))
+        self.assertEqual(self.post_raw({"action": "set", "fields": {"setpoint": 99}}, k)[0], 400)   # allow-list
+        self.assertEqual(self.post_raw({"action": "set", "fields": {"evil": 1}}, k)[0], 400)
+        status, body = self.post_raw({"action": "settimer", "minutes": 90}, k)
+        self.assertEqual(body["state"]["off_timer"], {"enabled": True, "minutes": 90})
+
+    def test_telegram_panel(self):
+        d, port = Path(self.tmp.name), self.httpd.server_address[1]
+        p = tgmenu.handle(d, [], port)                                 # typed /ac: new message
+        self.assertNotIn("edit", p)
+        self.assertIn("Room", p["text"])
+        datas = [data for row in p["buttons"] for _, data in row]
+        self.assertTrue(all(len(x) <= 64 and len(x.split()[-1]) <= 20 for x in datas), datas)
+        self.assertIn("ac m pg-mode", datas)
+        p = tgmenu.handle(d, ["m", "pw-1"], port)
+        self.assertTrue(p["edit"] and self.ac.state.power)
+        p = tgmenu.handle(d, ["m", "mode-heat"], port)
+        self.assertEqual(self.ac.state.mode.name, "HEAT")
+        sp = self.ac.state.setpoint
+        tgmenu.handle(d, ["m", f"t-{sp + 1}"], port)
+        self.assertEqual(self.ac.state.setpoint, sp + 1)
+        tgmenu.handle(d, ["m", "vs-4"], port)
+        self.assertEqual(self.ac.state.vswing, 4)
+        tgmenu.handle(d, ["m", "eco-1"], port)
+        self.assertTrue(self.ac.state.eco)
+        p = tgmenu.handle(d, ["m", "tm-45"], port)
+        self.assertIn("Off timer: in 45 min", p["text"])
+        for page in ("mode", "fan", "vs", "hs", "timer", "stats"):
+            self.assertIn("« Back", str(tgmenu.handle(d, ["m", f"pg-{page}"], port)["buttons"]), page)
+        self.assertIn("●", str(tgmenu.handle(d, ["m", "pg-mode"], port)["buttons"]))
+        p = tgmenu.handle(d, ["m", "t-99"], port)                     # refused by the server: panel + warning
+        self.assertIn("⚠️ setpoint must be 16..30", p["text"])
+        self.assertIn("unknown button", tgmenu.handle(d, ["m", "rm-rf"], port))
+        self.assertEqual(tgmenu.handle(d, ["unmute"], port), "Alerts are on again.")
+
+    def post_raw(self, payload, headers):
+        conn = http.client.HTTPConnection("127.0.0.1", self.httpd.server_address[1], timeout=5)
+        conn.request("POST", "/local/action", json.dumps(payload), {"Content-Type": "application/json", **headers})
+        res = conn.getresponse()
+        body = json.loads(res.read())
+        conn.close()
+        return res.status, body
 
 
 if __name__ == "__main__":

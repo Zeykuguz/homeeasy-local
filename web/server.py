@@ -402,7 +402,16 @@ def make_handler(ac: Ac, auth: Auth, discover=hp.discover, local_key: str | None
                         or not hmac.compare_digest(key.encode(), local_key.encode()):
                     return self._json(403, {"error": "forbidden"})
                 try:
-                    return self._json(200, {"text": ac.action(str(body.get("action", "")))})
+                    action = str(body.get("action", ""))
+                    if action == "set":  # the Telegram panel: same allow-list as /api/set
+                        if not isinstance(body.get("fields"), dict):
+                            raise ValueError("fields must be an object")
+                        ac.change(body["fields"])
+                    elif action == "settimer":
+                        ac.set_timer(body.get("minutes"))
+                    elif action != "state":
+                        return self._json(200, {"text": ac.action(action)})
+                    return self._json(200, ac.snapshot())
                 except ValueError as exc:
                     return self._json(400, {"error": str(exc)})
                 except OSError as exc:
