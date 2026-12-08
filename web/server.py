@@ -19,6 +19,7 @@ import ipaddress
 import json
 import os
 import secrets
+import subprocess
 import sys
 import threading
 import time
@@ -26,9 +27,14 @@ from http import HTTPStatus
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import heproto as hp  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import history  # noqa: E402
+import report  # noqa: E402
 
 STATIC = Path(__file__).resolve().parent / "static"
 FILES = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
@@ -161,8 +167,10 @@ def parse_host(host: object) -> str:
 class Ac:
     """The only code that talks to the AC: one connection, one lock, cached state, leftover-timer rule."""
 
-    def __init__(self, host: str, state_file: Path, connect=hp.Client, clock=time.time):
+    def __init__(self, host: str, state_file: Path, connect=hp.Client, clock=time.time,
+                 history: history.History | None = None, on_session_end=None):
         self._connect, self._clock, self._file = connect, clock, state_file
+        self.history, self.on_session_end = history, on_session_end
         self._lock = threading.RLock()
         saved = self._load()
         self.host: str = saved.get("host", host)
@@ -201,7 +209,15 @@ class Ac:
         self._save()
 
     def _store(self, s: hp.State) -> hp.State:
+        was_on = self.state is not None and self.state.power
         self.state, self.error, self.updated_at = s, None, self._clock()
+        if self.history is not None:
+            try:
+                self.history.record(s.power, s.mode.name.lower(), s.setpoint, round(s.indoor, 1))
+            except Exception as exc:  # statistics must never break AC control
+                print(f"acweb: history: {exc}", flush=True)
+        if was_on and not s.power and self.on_session_end is not None:
+            threading.Thread(target=self.on_session_end, daemon=True).start()
         return s
 
     def refresh(self) -> None:
@@ -316,7 +332,8 @@ def make_handler(ac: Ac, auth: Auth, discover=hp.discover):
             return data
 
         def do_GET(self):
-            path = self.path.split("?")[0]
+            url = urlsplit(self.path)
+            path = url.path
             if path in FILES:
                 name, ctype = FILES[path]
                 return self._send(200, (STATIC / name).read_bytes(), ctype)
@@ -326,6 +343,18 @@ def make_handler(ac: Ac, auth: Auth, discover=hp.discover):
                 if not auth.valid(self._token()):
                     return self._json(401, {"error": "login required"})
                 return self._json(200, ac.snapshot())
+            if path in ("/api/stats", "/api/chart.png"):
+                if not auth.valid(self._token()):
+                    return self._json(401, {"error": "login required"})
+                if ac.history is None:
+                    return self._json(404, {"error": "no history"})
+                rng = parse_qs(url.query).get("range", ["session"])[0]
+                if rng not in report.RANGES:
+                    return self._json(400, {"error": f"range must be one of {list(report.RANGES)}"})
+                r = report.build(ac.history, rng)
+                if path == "/api/chart.png":
+                    return self._send(200, r["png"], "image/png")
+                return self._json(200, {k: v for k, v in r.items() if k != "png"})
             self._json(404, {"error": "not found"})
 
         def do_POST(self):
@@ -371,6 +400,27 @@ def make_handler(ac: Ac, auth: Auth, discover=hp.discover):
     return Handler
 
 
+MIN_REPORT_SECONDS = 120  # don't report very short on/off tests
+
+
+def session_notifier(h: history.History, data_dir: Path, localbot: Path):
+    """Called when the AC turns off: sends the session chart and summary to Telegram via LocalServerBot."""
+    def notify() -> None:
+        try:
+            if not localbot.exists():
+                return
+            r = report.build(h, "session")
+            if not r["sessions"] or r["sessions"][-1]["seconds"] < MIN_REPORT_SECONDS:
+                return
+            png = data_dir / "report-auto.png"
+            png.write_bytes(r["png"])
+            subprocess.run([sys.executable, str(localbot), "notify", "--photo", str(png),
+                            "AC turned off\n" + r["text"]], timeout=120, check=False)
+        except Exception as exc:
+            print(f"acweb: session report failed: {exc}", flush=True)
+    return notify
+
+
 def load_env(path: Path) -> dict[str, str]:
     env = {}
     if path.exists():
@@ -405,7 +455,10 @@ def main(argv: list[str]) -> int:
     if not env.get("ACWEB_PASSWORD_HASH", "").startswith("pbkdf2_sha256$"):
         print(f"acweb: set ACWEB_PASSWORD_HASH in {data_dir / '.env'} (python web/server.py hash)", file=sys.stderr)
         return 2
-    ac = Ac(env.get("ACWEB_AC_HOST", "192.168.0.5"), data_dir / "state.json")
+    hist = history.History(data_dir / "history.db")
+    localbot = Path(env.get("ACWEB_LOCALBOT", Path.home() / "localbot" / "localbot.py"))
+    ac = Ac(env.get("ACWEB_AC_HOST", "192.168.0.5"), data_dir / "state.json", history=hist,
+            on_session_end=session_notifier(hist, data_dir, localbot))
     threading.Thread(target=ac.poll_forever, daemon=True).start()
     server = ThreadingHTTPServer((a.bind, a.port), make_handler(ac, Auth(env["ACWEB_PASSWORD_HASH"])))
     print(f"acweb: listening on http://{a.bind}:{a.port}, AC {ac.host}", flush=True)

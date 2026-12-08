@@ -50,6 +50,8 @@ UIs:
 Web (`web/`, see `web/PLAN.md`):
 - `web/server.py`: stdlib-only Python server that runs on the Nexus 5 under Termux. It imports `tools/heproto.py`, so changes there affect the web app. It listens on 127.0.0.1:8088 behind a public Cloudflare Quick Tunnel (the app password is the only lock; `--allowed-mail` was dropped because its sessions don't persist, see `web/PLAN.md` §4), polls the AC every 5 s and applies the leftover-timer rule on the server.
 - The UI is `web/static/` (no inline script, because the CSP is strict).
+- Statistics: `web/history.py` stores samples in SQLite (`~/homeeasy-web/history.db`) and derives sessions from them. `web/report.py` builds the text and the chart for a range (session/day/week). `web/chart.py` draws the PNG with only `zlib` and a built-in 5x7 font that has just the characters the chart uses; add a glyph before you use a new character. The web page (`/api/stats`, `/api/chart.png`) and LocalServerBot share the same report.
+- LocalServerBot integration: `~/.localbot/commands/ac` → `web/termux/ac-report.sh` (the `/ac` command). On power off, `Ac._store` triggers `session_notifier`, which runs `localbot.py notify --photo`.
 - Tests: `python -m unittest discover -s web/tests -v` (they use real frames, a fake AC, and the HTTP server on a random port).
 - CD: `.github/workflows/web.yml` → `web-production` branch → the phone's cron runs `web/termux/deploy.sh`. It restarts `acweb` only; restarting `actunnel` changes the public URL.
 - No `pip` dependencies: the phone shares Python with other projects.

@@ -44,6 +44,10 @@ echo "==> Services (logs in \$PREFIX/var/log/sv/acweb/ and .../actunnel/)"
 service acweb "$PREFIX/bin/python $APP/web/server.py"
 service actunnel "$PREFIX/bin/bash $APP/web/termux/tunnel.sh"
 
+echo "==> LocalServerBot command /ac (chart + statistics)"
+mkdir -p "$HOME/.localbot/commands"
+ln -sf "$APP/web/termux/ac-report.sh" "$HOME/.localbot/commands/ac"
+
 echo "==> Cron: deploy every 5 min"
 CRON_TAG="# acweb"
 {

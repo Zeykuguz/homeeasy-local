@@ -100,6 +100,17 @@ It runs on an always-on Android phone (Termux) on the home Wi-Fi. A free Cloudfl
 behind an app password. No router port is opened.
 Design, security model and install steps: [`web/PLAN.md`](web/PLAN.md).
 
+### Statistics
+- **Statistics tab** on the page: a chart of the room temperature, the set temperature and the time the AC was on.
+  Choose **Last session**, **24 hours** or **7 days**.
+  Under the chart: how long the AC was on, the set temperature at start and end, the room temperature at start and at off,
+  min/max/average room temperature, how long it took to reach the set temperature, and how fast the room changed (°C per hour).
+- **Telegram:** send `/ac` to LocalServerBot for the last session (`/ac day` or `/ac week` for longer ranges).
+  When the AC turns off, the bot sends the session chart by itself. Sessions shorter than 2 minutes are not sent.
+- The data is in `~/homeeasy-web/history.db` on the phone: one sample per minute, plus one at every power, mode or setpoint change.
+  It is kept for 400 days, which comes to roughly 20 MB a year.
+- The AC does not report electricity use, so there is no kWh figure. A metering plug could add it later.
+
 ### Change the web password
 The page is public, so the password is its only lock. Use a long, unique password (at least 12 characters).
 The phone stores only a hash of it, in `~/homeeasy-web/.env` (line `ACWEB_PASSWORD_HASH=...`), never the password itself.

@@ -107,6 +107,37 @@ async function refresh() {
   try { render(await api("/api/state")); } catch (e) { if (e.message !== "Please log in") setStatus(e.message, true); }
 }
 
+let statsRange = "session";
+
+function showTab(name) {
+  for (const t of ["control", "stats"]) {
+    $(`tab-${t}`).hidden = t !== name;
+    $(`tab-btn-${t}`).setAttribute("aria-selected", String(t === name));
+  }
+  if (name === "stats") loadStats();
+}
+
+async function loadStats() {
+  for (const b of document.querySelectorAll("[data-range]")) b.setAttribute("aria-pressed", String(b.dataset.range === statsRange));
+  $("chart").src = `/api/chart.png?range=${statsRange}&t=${Date.now()}`;
+  try {
+    const r = await api(`/api/stats?range=${statsRange}`);
+    const box = $("stats-text");
+    box.replaceChildren();
+    let head = true;  // the first line of the report and the first line of each session are headings
+    for (const line of r.text.split("\n")) {
+      if (!line) { head = true; continue; }
+      const p = document.createElement("p");
+      p.textContent = line;
+      if (head) p.className = "head";
+      head = false;
+      box.append(p);
+    }
+  } catch (e) {
+    setStatus(`Statistics: ${e.message}`, true);
+  }
+}
+
 function init() {
   fill($("mode"), MODES.map((m) => [m, m[0].toUpperCase() + m.slice(1)]));
   fill($("fan"), FANS);
@@ -162,6 +193,12 @@ function init() {
   $("logout").addEventListener("click", async () => {
     try { await api("/logout", {}); } finally { showLogin(); }
   });
+
+  $("tab-btn-control").addEventListener("click", () => showTab("control"));
+  $("tab-btn-stats").addEventListener("click", () => showTab("stats"));
+  for (const b of document.querySelectorAll("[data-range]")) {
+    b.addEventListener("click", () => { statsRange = b.dataset.range; loadStats(); });
+  }
 
   refresh();
   setInterval(refresh, 5000);

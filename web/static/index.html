@@ -19,6 +19,12 @@
   </form>
 
   <div id="app" hidden>
+    <nav class="tabs" role="tablist">
+      <button id="tab-btn-control" role="tab" type="button" aria-selected="true" aria-controls="tab-control">Control</button>
+      <button id="tab-btn-stats" role="tab" type="button" aria-selected="false" aria-controls="tab-stats">Statistics</button>
+    </nav>
+
+    <div id="tab-control" role="tabpanel">
     <section class="card top">
       <div>
         <div class="muted">Indoor</div>
@@ -70,6 +76,19 @@
       </div>
       <button id="logout" type="button" class="link">Log out</button>
     </details>
+    </div>
+
+    <div id="tab-stats" role="tabpanel" hidden>
+      <div class="row ranges" role="group" aria-label="Time range">
+        <button type="button" data-range="session" aria-pressed="true">Last session</button>
+        <button type="button" data-range="day" aria-pressed="false">24 hours</button>
+        <button type="button" data-range="week" aria-pressed="false">7 days</button>
+      </div>
+      <section class="card">
+        <img id="chart" alt="Chart: room temperature, set temperature and the time the AC was on">
+        <div id="stats-text" class="stats-text"></div>
+      </section>
+    </div>
   </div>
 
   <p id="status" class="muted" role="status" aria-live="polite">Loading…</p>
