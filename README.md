@@ -111,6 +111,23 @@ Design, security model and install steps: [`web/PLAN.md`](web/PLAN.md).
   It is kept for 400 days, which comes to roughly 20 MB a year.
 - The AC does not report electricity use, so there is no kWh figure. A metering plug could add it later.
 
+### Money-saving alerts (Telegram)
+The web server checks every poll and sends at most one message of each kind per AC session. Expect 1–3 a week.
+
+| Alert | When | Buttons |
+|---|---|---|
+| Window open? | Heating and the room falls 1.5 °C or more within 10 min (cooling: rises) | Turn off · Ignore |
+| Still on | The AC has been on for 4 h | Turn off · −1 °C (heat) / +1 °C (cool) · Ignore |
+| Night | Still on between 01:00 and 06:00 with no off timer | Turn off · Off in 2 h · Ignore |
+| Weekly summary | Monday from 09:00: hours on vs the week before, average set temperature, longest session, chart | – |
+
+- From 23:00 to 08:00 the window alert is not sent.
+- The button commands also work typed: `/ac off`, `/ac up`, `/ac down`, `/ac timer` (off in 2 h).
+- `/ac mute` silences the alerts for 24 h. `/ac unmute` turns them back on. The weekly summary still comes.
+- To choose the alerts, add `ACWEB_ALERTS=window,long,night,weekly` to `~/homeeasy-web/.env` and keep only the ones you want (empty = none). Then run `sv restart acweb`.
+- Sent alerts are kept in `~/homeeasy-web/alerts.json`, so restarts don't repeat them.
+- The buttons reach the AC through `POST /local/action` on the web server. It needs the key in `~/homeeasy-web/local.key`, which only the phone's Termux user can read. Requests that come through the tunnel are refused.
+
 ### Change the web password
 The page is public, so the password is its only lock. Use a long, unique password (at least 12 characters).
 The phone stores only a hash of it, in `~/homeeasy-web/.env` (line `ACWEB_PASSWORD_HASH=...`), never the password itself.

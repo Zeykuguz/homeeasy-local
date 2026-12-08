@@ -6,6 +6,8 @@
 Config (environment, or KEY=VALUE lines in $ACWEB_DIR/.env; ACWEB_DIR defaults to ~/homeeasy-web):
   ACWEB_PASSWORD_HASH  from `server.py hash` (required)
   ACWEB_AC_HOST        AC IP, default 192.168.0.5 (the UI can change it; saved in state.json)
+  ACWEB_ALERTS         Telegram alerts to send, default window,long,night,weekly (see alerts.py); empty = none
+  ACWEB_LOCALBOT       path of localbot.py, default ~/localbot/localbot.py
 See web/PLAN.md for the design and the security model.
 """
 from __future__ import annotations
@@ -33,6 +35,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import heproto as hp  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import alerts  # noqa: E402
 import history  # noqa: E402
 import report  # noqa: E402
 
@@ -168,9 +171,9 @@ class Ac:
     """The only code that talks to the AC: one connection, one lock, cached state, leftover-timer rule."""
 
     def __init__(self, host: str, state_file: Path, connect=hp.Client, clock=time.time,
-                 history: history.History | None = None, on_session_end=None):
+                 history: history.History | None = None, on_session_end=None, alerts=None):
         self._connect, self._clock, self._file = connect, clock, state_file
-        self.history, self.on_session_end = history, on_session_end
+        self.history, self.on_session_end, self.alerts = history, on_session_end, alerts
         self._lock = threading.RLock()
         saved = self._load()
         self.host: str = saved.get("host", host)
@@ -229,10 +232,40 @@ class Ac:
                     self._set_app_timer(None)
                 if hp.should_clear_timer(previous, s, self._app_timer_active()):
                     self._set_app_timer(None)
-                    self._update(lambda x: x.clear_timers())
+                    s = self._update(lambda x: x.clear_timers())
                     self.note = time.strftime("Cleared a leftover timer at %H:%M:%S")
             except (OSError, ValueError) as exc:
                 self.error = f"Cannot reach AC at {self.host}: {exc}"
+                return
+        if self.alerts is not None:
+            try:
+                self.alerts.check(s.power, s.mode.name.lower(), s.setpoint, round(s.indoor, 1), s.off_timer)
+            except Exception as exc:  # alerts must never break AC control
+                print(f"acweb: alerts: {exc}", flush=True)
+
+    def action(self, name: str) -> str:
+        """Button actions from Telegram (via /local/action). Returns the answer text."""
+        if name == "off":
+            self.change({"power": False})
+            return "AC turned off."
+        if name in ("up", "down"):
+            with self._lock:
+                current = self.state.setpoint if self.state else None
+            if current is None:
+                raise ValueError("AC state unknown")
+            target = max(16, min(30, current + (1 if name == "up" else -1)))
+            self.change({"setpoint": target})
+            return f"Set temperature: {target} °C."
+        if name == "timer":
+            self.set_timer(120)
+            return "The AC turns off in 2 h."
+        if name in ("mute", "unmute"):
+            if self.alerts is None:
+                raise ValueError("alerts are off")
+            until = self.alerts.mute(24 if name == "mute" else 0)
+            return time.strftime("Alerts muted until %d.%m %H:%M.", time.localtime(until)) if until \
+                else "Alerts are on again."
+        raise ValueError(f"unknown action {name!r}")
 
     def _update(self, change) -> hp.State:
         """Read -> change -> send, like AcClient.UpdateAsync. Never builds a frame from scratch."""
@@ -288,7 +321,7 @@ SECURITY_HEADERS = {
 }
 
 
-def make_handler(ac: Ac, auth: Auth, discover=hp.discover):
+def make_handler(ac: Ac, auth: Auth, discover=hp.discover, local_key: str | None = None):
     class Handler(BaseHTTPRequestHandler):
         server_version = "acweb"
         sys_version = ""
@@ -362,6 +395,18 @@ def make_handler(ac: Ac, auth: Auth, discover=hp.discover):
             body = self._body()
             if body is None:
                 return
+            if path == "/local/action":
+                # Only programs on this phone can read the key file. Requests through the tunnel carry CF headers.
+                key = self.headers.get("X-Local-Key", "")
+                if local_key is None or "CF-Connecting-IP" in self.headers \
+                        or not hmac.compare_digest(key.encode(), local_key.encode()):
+                    return self._json(403, {"error": "forbidden"})
+                try:
+                    return self._json(200, {"text": ac.action(str(body.get("action", "")))})
+                except ValueError as exc:
+                    return self._json(400, {"error": str(exc)})
+                except OSError as exc:
+                    return self._json(502, {"error": f"AC did not answer: {exc}"})
             if path == "/login":
                 token = auth.login(str(body.get("password", "")))
                 if not token:  # the page is public: keep a trail of failed logins (IP from Cloudflare)
@@ -403,22 +448,50 @@ def make_handler(ac: Ac, auth: Auth, discover=hp.discover):
 MIN_REPORT_SECONDS = 120  # don't report very short on/off tests
 
 
-def session_notifier(h: history.History, data_dir: Path, localbot: Path):
-    """Called when the AC turns off: sends the session chart and summary to Telegram via LocalServerBot."""
+def make_sender(data_dir: Path, localbot: Path):
+    """send(text, png, buttons): one Telegram message via LocalServerBot, in the background."""
+    lock = threading.Lock()
+
+    def run(text: str, png: bytes | None, buttons) -> None:
+        if not localbot.exists():
+            return
+        try:
+            with lock:  # one message at a time keeps the order and reuses one picture file
+                cmd = [sys.executable, str(localbot), "notify"]
+                if png:
+                    path = data_dir / "report-auto.png"
+                    path.write_bytes(png)
+                    cmd += ["--photo", str(path)]
+                if buttons:
+                    cmd += ["--buttons", json.dumps(buttons)]
+                subprocess.run(cmd + [text], timeout=120, check=False)
+        except Exception as exc:
+            print(f"acweb: telegram message failed: {exc}", flush=True)
+
+    def send(text: str, png: bytes | None = None, buttons=None) -> None:
+        threading.Thread(target=run, args=(text, png, buttons), daemon=True).start()
+    return send
+
+
+def session_notifier(h: history.History, send):
+    """Called when the AC turns off: sends the session chart and summary to Telegram."""
     def notify() -> None:
         try:
-            if not localbot.exists():
-                return
             r = report.build(h, "session")
-            if not r["sessions"] or r["sessions"][-1]["seconds"] < MIN_REPORT_SECONDS:
-                return
-            png = data_dir / "report-auto.png"
-            png.write_bytes(r["png"])
-            subprocess.run([sys.executable, str(localbot), "notify", "--photo", str(png),
-                            "AC turned off\n" + r["text"]], timeout=120, check=False)
+            if r["sessions"] and r["sessions"][-1]["seconds"] >= MIN_REPORT_SECONDS:
+                send("AC turned off\n" + r["text"], r["png"])
         except Exception as exc:
             print(f"acweb: session report failed: {exc}", flush=True)
     return notify
+
+
+def local_key_file(data_dir: Path) -> str:
+    """Secret for /local/action, readable only by this Termux user (the bot runs as the same user)."""
+    path = data_dir / "local.key"
+    if not path.exists():
+        path.write_text(secrets.token_urlsafe(32), encoding="utf-8")
+    os.chmod(path, 0o600)
+    return path.read_text(encoding="utf-8").strip()
 
 
 def load_env(path: Path) -> dict[str, str]:
@@ -457,10 +530,14 @@ def main(argv: list[str]) -> int:
         return 2
     hist = history.History(data_dir / "history.db")
     localbot = Path(env.get("ACWEB_LOCALBOT", Path.home() / "localbot" / "localbot.py"))
+    send = make_sender(data_dir, localbot)
+    enabled = [x for x in env.get("ACWEB_ALERTS", ",".join(alerts.ALL)).replace(" ", "").split(",") if x]
     ac = Ac(env.get("ACWEB_AC_HOST", "192.168.0.5"), data_dir / "state.json", history=hist,
-            on_session_end=session_notifier(hist, data_dir, localbot))
+            on_session_end=session_notifier(hist, send),
+            alerts=alerts.Alerts(hist, data_dir / "alerts.json", send, enabled=enabled))
     threading.Thread(target=ac.poll_forever, daemon=True).start()
-    server = ThreadingHTTPServer((a.bind, a.port), make_handler(ac, Auth(env["ACWEB_PASSWORD_HASH"])))
+    handler = make_handler(ac, Auth(env["ACWEB_PASSWORD_HASH"]), local_key=local_key_file(data_dir))
+    server = ThreadingHTTPServer((a.bind, a.port), handler)
     print(f"acweb: listening on http://{a.bind}:{a.port}, AC {ac.host}", flush=True)
     server.serve_forever()
     return 0

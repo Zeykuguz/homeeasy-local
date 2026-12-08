@@ -2,6 +2,8 @@
 
   python web/report.py [session|day|week]   writes the PNG and prints {"text": ..., "photo": path} as JSON
                                             (the LocalServerBot /ac command runs this; see web/termux/ac-report.sh)
+  python web/report.py off|up|down|timer|mute|unmute
+                                            asks the running web server to do it (Telegram buttons, `/ac off`)
 Ranges: session = the running or last AC session (with 30 min around it), day = last 24 h, week = last 7 days.
 """
 from __future__ import annotations
@@ -84,9 +86,31 @@ def build(h: history.History, rng: str, now: float | None = None) -> dict:
             "text": "\n".join(lines), "png": chart.render(samples, sessions, start, end)}
 
 
+ACTIONS = ("off", "up", "down", "timer", "mute", "unmute")
+
+
+def local_action(data_dir: Path, action: str, port: int = 8088) -> str:
+    """Asks the running web server to change the AC (Telegram buttons and `/ac off` etc.)."""
+    import urllib.error
+    import urllib.request
+    key = (data_dir / "local.key").read_text(encoding="utf-8").strip()
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/local/action", json.dumps({"action": action}).encode(),
+                                 {"Content-Type": "application/json", "X-Local-Key": key})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            return json.load(resp)["text"]
+    except urllib.error.HTTPError as exc:
+        return f"Failed: {json.load(exc).get('error', exc.code)}"
+    except OSError as exc:
+        return f"Web server not reachable: {exc}"
+
+
 def main(argv: list[str]) -> int:
-    rng = argv[0] if argv and argv[0] in RANGES else "session"
     data_dir = Path(os.environ.get("ACWEB_DIR", Path.home() / "homeeasy-web"))
+    if argv and argv[0] in ACTIONS:
+        print(local_action(data_dir, argv[0]))
+        return 0
+    rng = argv[0] if argv and argv[0] in RANGES else "session"
     r = build(history.History(data_dir / "history.db"), rng)
     out = data_dir / f"report-{rng}.png"
     out.write_bytes(r["png"])
