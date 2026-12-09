@@ -146,6 +146,16 @@ class AcTests(unittest.TestCase):
         self.assertTrue(fake.state.power)
         self.assertFalse(fake.state.has_timer)
 
+    def test_light_follows_power(self):
+        fake = FakeAc(HEAT21)
+        ac = self.make(fake)
+        ac.change({"power": False})
+        self.assertEqual((fake.state.power, fake.state.display), (False, False))
+        ac.change({"power": True})
+        self.assertEqual((fake.state.power, fake.state.display), (True, True))
+        ac.change({"power": False, "display": True})   # explicit light wins
+        self.assertEqual((fake.state.power, fake.state.display), (False, True))
+
     def test_change_fields(self):
         fake = FakeAc()
         ac = self.make(fake)

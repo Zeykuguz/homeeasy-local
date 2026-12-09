@@ -130,6 +130,8 @@ def apply_change(s: hp.State, change: dict) -> None:
             if not isinstance(value, bool):
                 raise ValueError(f"{key} must be true or false")
             setattr(s, key, value)
+            if key == "power" and "display" not in change:
+                s.display = value  # the light follows power, unless this request sets it itself
             if key == "power" and value:
                 s.clear_timers()  # turning on from the app always starts without a timer (as the desktop app)
         elif key == "mode":
