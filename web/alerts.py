@@ -2,11 +2,11 @@
 
 - window:  heating and the room falls >= 1.5 °C within 10 min and is now >= 1 °C below the setpoint
            (cooling: rises and is above it). Above the setpoint an inverter AC idles, so falling is normal.
-- long:    the AC has been on for 4 h and no off timer is set
+- long:    the AC has been on for 3 h and no off timer is set; repeats every 2 h while that stays true
 - night:   the AC is still on at 01:00-06:00 with no off timer
 - weekly:  Monday from 09:00, a summary of last week compared with the week before (with the week chart)
 
-Each alert is sent at most once per AC session (night: once per night). What was sent is kept in alerts.json,
+Window is sent at most once per AC session, night once per night. What was sent is kept in alerts.json,
 so restarts and deploys don't repeat messages. From 23:00 to 08:00 only the "forgotten AC" alerts (long,
 night) are sent. `/ac mute` (24 h) silences window/long/night; the weekly summary still comes.
 """
@@ -23,7 +23,7 @@ import report
 
 WINDOW_DROP, WINDOW_SECONDS = 1.5, 600
 WINDOW_PAST_SETPOINT = 1.0   # °C on the wrong side of the setpoint
-LONG_SECONDS = 4 * 3600
+LONG_SECONDS, LONG_REPEAT = 3 * 3600, 2 * 3600
 NIGHT_HOURS = range(1, 6)
 QUIET_HOURS = (23, 8)                 # [23:00, 08:00)
 WEEKLY_WEEKDAY, WEEKLY_HOUR = 0, 9    # Monday 09:00
@@ -72,8 +72,11 @@ class Alerts:
     def muted(self) -> bool:
         return self._clock() < self._data["mute_until"]
 
-    def _once(self, key: str, text: str, buttons=None, png: bytes | None = None) -> None:
-        if key in self._data["sent"]:
+    def _once(self, key: str, text: str, buttons=None, png: bytes | None = None,
+              repeat: float | None = None) -> None:
+        """Send once per key, or again every `repeat` seconds."""
+        last = self._data["sent"].get(key)
+        if last is not None and (repeat is None or self._clock() - last < repeat):
             return
         self._data["sent"][key] = self._clock()
         self._save()
@@ -126,7 +129,7 @@ class Alerts:
             self._once(f"long:{self._session_start}",
                        f"The AC has been on for {report.fmt_duration(now - self._session_start)} "
                        f"({mode}, set {setpoint} °C, room {indoor:.1f} °C). Still needed?",
-                       [OFF, DOWN if mode == "heat" else UP, IGNORE])
+                       [OFF, DOWN if mode == "heat" else UP, IGNORE], repeat=LONG_REPEAT)
 
     def _check_night(self, local: time.struct_time, off_timer: bool) -> None:
         if "night" not in self.enabled or local.tm_hour not in NIGHT_HOURS or off_timer:

@@ -78,15 +78,20 @@ class AlertTests(unittest.TestCase):
         self.run_minutes(10, indoor=lambda m: 24.0 + m * 0.2, mode="cool")
         self.assertIn("rose from 24.0", self.sent[0][0])
 
-    def test_long_session_survives_a_restart(self):
+    def test_long_session_repeats_and_survives_a_restart(self):
         self.run_minutes(120)
         self.a = self.make()                                       # deploy: new Alerts, start comes from history
-        self.run_minutes(125)
+        self.run_minutes(65)
         [(text, _, buttons)] = self.sent
-        self.assertIn("on for 4 h", text)
+        self.assertIn("on for 3 h", text)
         self.assertEqual(buttons, [alerts.OFF, alerts.DOWN, alerts.IGNORE])
-        self.run_minutes(60)
+        self.a = self.make()                                       # a restart doesn't repeat it early
+        self.run_minutes(110)                                      # 4 h 55 min
         self.assertEqual(len(self.sent), 1)
+        self.run_minutes(130)                                      # 7 h 5 min: reminders at 5 h and 7 h
+        self.assertEqual(len(self.sent), 3)
+        self.assertIn("on for 5 h", self.sent[1][0])
+        self.assertIn("on for 7 h", self.sent[2][0])
 
     def test_night_without_timer(self):
         self.now[0] = local(2026, 12, 9, 1, 5)
